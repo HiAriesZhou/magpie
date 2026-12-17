@@ -197,6 +197,11 @@ refreshing it preserves local providers and other remote magpies.
 `usage-card-refresh.test.cjs` checks the real button in both browser
 engines and all five languages. A cached `readDeferred` card says no
 refresh was requested this time; a failed read retains its failure notice.
+In the Providers editor, an account's allowance error has a localized
+summary and a Details button. Click it or press Enter or Space to show
+or hide the original error in the row. `accountQuota` displays the
+reason, and `accountRefresh` reads the allowance again independently.
+`agy-usage-asked.test.cjs` covers both actions through the account row.
 The tray panel's Allowances cards use the same `quotaRefresh`, at the
 start of the line under the account (the reset deadline, the error, or a
 balance's name), opened as the card is hovered or the button is focused.

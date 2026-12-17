@@ -17,7 +17,7 @@ const { chromium, webkit } = require("playwright");
 const { recordNavigationErrors } = require("./reader.cjs");
 
 const assets = path.resolve(process.env.MAGPIE_ASSETS || path.join(__dirname, "../assets"));
-const ON = "on@gmail.com", OTHER = "other@gmail.com";
+const ON = "primary@example.test", OTHER = "secondary@example.test";
 const K = {
   asked: "Not read yet — magpie reads allowances only when you ask; refresh this card to read it",
   notOn: "Read only for the account agy is on",
@@ -51,9 +51,14 @@ function server(lang, seen) {
       seen.usage.push(url.searchParams.get("agent"));
       const resetsAt = new Date(Date.now() + 72 * 3600e3).toISOString();
       // what provider.keptAgyUsage answers once the refresh's reading is kept
-      const card = (user, used) => seen.refreshes.includes(`agy-cli|${user}`)
-        ? { plan: "Antigravity Pro", asOf: seen.readAt, readDeferred: true, readWhenAsked: true, windows: [{ name: "7 days", used, resetsAt }] }
-        : { error: notAsked };
+      const card = (user, used) => {
+        const reads = seen.refreshes.filter((key) => key === `agy-cli|${user}`).length;
+        const error = seen.failures?.[user]?.[reads];
+        if (error) return { error };
+        return reads
+          ? { plan: "Antigravity Pro", asOf: seen.readAt, readDeferred: true, readWhenAsked: true, windows: [{ name: "7 days", used, resetsAt }] }
+          : { error: notAsked };
+      };
       return json({ [ON]: card(ON, 40), [OTHER]: card(OTHER, 25) });
     }
     if (url.pathname.startsWith("/api/")) return json({});
@@ -115,5 +120,58 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         assert.deepEqual(errors, []);
       });
     }
+  }
+  for (const lang of ["en", "zh", "zh-TW", "ja", "de", "ko"]) {
+    test(`${engine} ${lang}: account allowance errors can be opened without hovering`, async (t) => {
+      const browser = await (engine === "webkit" ? webkit.launch() : chromium.launch({ channel: "chromium" }));
+      t.after(() => browser.close());
+      const page = await browser.newPage({ viewport: { width: 420, height: 800 }, reducedMotion: "reduce" });
+      page.setDefaultTimeout(5000);
+      page.setDefaultNavigationTimeout(60000);
+      const why = "agy-cli's plugin doesn't tell its usage";
+      const renewal = "agy's sign-in is due to be renewed. Refresh this account's usage in magpie to have agy renew it and read the quota.";
+      const seen = { usage: [], refreshes: [], readAt: new Date().toISOString(), failures: { [ON]: [why, renewal] } };
+      const errors = [];
+      recordNavigationErrors(page, engine, errors);
+      await page.route("**/*", server(lang, seen));
+      await page.goto("http://magpie.test/?view=providers");
+      await page.locator(".row.provider", { hasText: "Antigravity (local agy CLI)" }).first().click();
+      const words = await page.evaluate(() => ["Details", "Allowance unavailable", "Refresh to have agy renew its sign-in and read this allowance"].map((key) => t(key)));
+      const row = page.locator(`.accts .acc[data-account-id="${ON}"]`);
+      const quota = row.locator(".aq"), summary = quota.locator(".aq-none");
+      const details = quota.getByRole("button", { name: words[0], exact: true });
+      const raw = quota.getByText(why, { exact: true });
+      await summary.waitFor();
+      assert.equal(await details.count(), 1, "the error reason has a visible, keyboard-operable control");
+      const other = page.locator(`.accts .acc[data-account-id="${OTHER}"] .aq`);
+      assert.equal(await other.getByRole("button", { name: words[0], exact: true }).count(), 0, "an account waiting for its first read has no error details");
+      assert.equal(await summary.textContent(), words[1]);
+      if (lang !== "en") assert.notEqual(words[1], "Allowance unavailable");
+      assert.equal(await raw.isVisible(), false);
+      const scroll = () => row.evaluate((n) => n.closest(".ebody").scrollTop);
+      const top = await scroll();
+      await details.click();
+      await raw.waitFor();
+      assert.equal(await details.getAttribute("aria-expanded"), "true");
+      assert.equal(await scroll(), top, "showing the reason keeps the editor in place");
+      await details.focus();
+      await page.keyboard.press("Space");
+      assert.equal(await details.getAttribute("aria-expanded"), "false");
+      assert.equal(await raw.isVisible(), false);
+      assert.deepEqual(seen.refreshes, [], "looking at the reason does not refresh the account");
+
+      const refresh = row.locator(".quota-refresh");
+      await refresh.click();
+      await summary.filter({ hasText: words[2] }).waitFor();
+      await details.focus();
+      await page.keyboard.press("Enter");
+      await quota.getByText(renewal, { exact: true }).waitFor();
+      assert.equal(await raw.isVisible(), false);
+      await refresh.click();
+      await quota.locator(".aq-w").first().waitFor();
+      assert.equal(await details.count(), 0, "a successful refresh clears the error and its control");
+      assert.deepEqual(seen.refreshes, [`agy-cli|${ON}`, `agy-cli|${ON}`]);
+      assert.deepEqual(errors, []);
+    });
   }
 }

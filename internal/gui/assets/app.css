@@ -4216,6 +4216,8 @@ body.panel .row.provider.pv-added::before { border-radius: 10px; }
 .acc .aq-r { color: var(--muted); }
 .acc .aq-k { color: var(--muted); font-variant-numeric: tabular-nums; }
 .acc .aq-none { color: var(--faint); }
+.acc .aq-details { margin: -2px 0 -2px -10px; padding: 1px 6px; font-size: inherit; color: var(--accent); }
+.acc .aq-why { flex-basis: 100%; min-width: 0; overflow-wrap: anywhere; white-space: pre-wrap; user-select: text; -webkit-user-select: text; }
 .acc .aq-asof { flex-basis: 100%; order: 1; color: var(--amber); overflow-wrap: anywhere; }
 .acc .skeleton.sk-aq { width: 110px; height: 8px; border-radius: 4px; }
 .acc .dot.tick.fixed { cursor: default; }

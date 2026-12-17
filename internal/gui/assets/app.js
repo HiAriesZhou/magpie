@@ -13965,7 +13965,7 @@ function quotaWhy(err) {
   return agyReason(err);
 }
 // quotaError: quotaWhy's, else a plugin's own first line, else unavailable
-function quotaError(err, q) {
+function quotaError(err, q, account = false) {
   const why = quotaWhy(err);
   if (why) return why;
   // a plugin's own usage read failed: its first line
@@ -13977,7 +13977,7 @@ function quotaError(err, q) {
     const why = (head.length > 160 ? head.slice(0, 159) + "…" : head) + hint;
     if (why) return t("Allowance unavailable: {why}", { why: tHint(why) });
   }
-  return t("Allowance unavailable — hover for why");
+  return t(account ? "Allowance unavailable" : "Allowance unavailable — hover for why");
 }
 
 // agyReason: why agy-cli's plugin has no reading this time, in its own
@@ -14069,9 +14069,19 @@ function accountQuota(data, user, capFor = () => 0, settable = null, prov) {
     return line;
   }
   if (!q || q.error || !q.windows?.length) {
-    const none = el("span", "aq-none", [...noPlan, q?.error ? q.said || quotaError(q.error, q) : t("No allowance reported")].join(" · "));
+    const none = el("span", "aq-none", [...noPlan, q?.error ? q.said || quotaError(q.error, q, true) : t("No allowance reported")].join(" · "));
     line.append(none);
-    if (q?.error) line.title = none.title = q.error;
+    if (q?.error) none.title = q.error;
+    if (q?.error && !q.said && !q.error.startsWith("not read yet:")) {
+      const b = el("button", "text aq-details", t("Details")), why = el("div", "aq-why", q.error);
+      b.type = "button";
+      b.setAttribute("aria-expanded", "false");
+      b.onclick = () => {
+        b.setAttribute("aria-expanded", String(!why.isConnected));
+        if (why.isConnected) why.remove(); else b.after(why);
+      };
+      line.append(b);
+    }
     return line;
   }
   line.append(...aqBalance(q)); // its balance, unless a window tells it (page.js)
